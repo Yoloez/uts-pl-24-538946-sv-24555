@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BookingController;
+use App\Http\Controllers\Api\ComplaintController;
 use App\Http\Controllers\Api\HealthController;
 use App\Http\Controllers\Api\RoomController;
 use Illuminate\Support\Facades\Route;
@@ -59,10 +60,16 @@ Route::middleware('auth:sanctum')->group(function () {
     // Tampil satu detail kamar kos
     Route::get('/rooms/{id}', [RoomController::class, 'show']);
 
+    // --- Fitur Keluhan Fasilitas Kamar (Complaints) ---
+    Route::get('/complaints', [ComplaintController::class, 'index']);
+    Route::post('/complaints', [ComplaintController::class, 'store']);
+
     // =====================================================================
     // 3. ADMIN ONLY ROUTES (role:admin)
     // =====================================================================
     Route::middleware('role:admin')->group(function () {
+        // Admin: Tandai keluhan selesai
+        Route::patch('/complaints/{id}/resolve', [ComplaintController::class, 'resolve']);
         // Resource CRUD Kamar (Tambah, Ubah, Hapus)
         Route::post('/rooms', [RoomController::class, 'store']);       // Tambah kamar (201 Created)
         Route::put('/rooms/{id}', [RoomController::class, 'update']);     // Ubah kamar
