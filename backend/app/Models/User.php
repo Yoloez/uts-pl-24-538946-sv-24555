@@ -69,6 +69,14 @@ class User extends Authenticatable
     }
 
     /**
+     * Get the complaints submitted by the user.
+     */
+    public function complaints(): HasMany
+    {
+        return $this->hasMany(Complaint::class);
+    }
+
+    /**
      * Check if user is an admin.
      */
     public function isAdmin(): bool

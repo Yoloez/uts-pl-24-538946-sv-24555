@@ -43,4 +43,12 @@ class Room extends Model
     {
         return $this->hasMany(Booking::class);
     }
+
+    /**
+     * Get all complaints reported for this room.
+     */
+    public function complaints(): HasMany
+    {
+        return $this->hasMany(Complaint::class);
+    }
 }
