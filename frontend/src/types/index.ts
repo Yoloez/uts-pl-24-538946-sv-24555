@@ -48,3 +48,20 @@ export interface ApiResponse<T = any> {
   data?: T
   status?: string
 }
+
+export interface Complaint {
+  id: number
+  ticket_code: string
+  user_id: number
+  room_id: number
+  title: string
+  category: 'listrik' | 'air' | 'internet' | 'perabotan' | 'lainnya'
+  description: string
+  status: 'open' | 'resolved'
+  resolved_by?: number | null
+  resolved_at?: string | null
+  user?: { id: number; name: string }
+  room?: { id: number; room_number: string; type: string }
+  resolver?: { id: number; name: string } | null
+  created_at?: string
+}

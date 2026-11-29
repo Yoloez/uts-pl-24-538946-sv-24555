@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import apiClient from '@/services/api'
 import { useAuth } from '@/composables/useAuth'
 import { useToast } from '@/composables/useToast'
@@ -9,7 +9,7 @@ import LoginModal from '@/components/LoginModal.vue'
 import RoomModal from '@/components/RoomModal.vue'
 import RoomDetailModal from '@/components/RoomDetailModal.vue'
 import MyRoomView from '@/components/MyRoomView.vue'
-import type { Room } from '@/types'
+import type { Room, Complaint } from '@/types'
 
 const { isAuthenticated, isAdmin, isPenghuni, fetchMe } = useAuth()
 const toast = useToast()
@@ -28,6 +28,11 @@ const rooms = ref<Room[]>([])
 const loadingRooms = ref(false)
 const searchQuery = ref('')
 const selectedStatusFilter = ref<string>('all')
+
+// Admin Complaints state
+const adminComplaints = ref<Complaint[]>([])
+const loadingAdminComplaints = ref(false)
+const resolvingComplaintId = ref<number | null>(null)
 
 // Statistics
 const stats = computed(() => {
@@ -127,6 +132,40 @@ const handleQuickBook = async (room: Room) => {
   }
 }
 
+const fetchAdminComplaints = async () => {
+  if (!isAdmin.value) return
+  loadingAdminComplaints.value = true
+  try {
+    const res = await apiClient.get('/complaints')
+    adminComplaints.value = res.data?.data || []
+  } catch {
+    adminComplaints.value = []
+  } finally {
+    loadingAdminComplaints.value = false
+  }
+}
+
+const handleResolveComplaint = async (complaintId: number) => {
+  resolvingComplaintId.value = complaintId
+  try {
+    const res = await apiClient.patch(`/complaints/${complaintId}/resolve`)
+    toast.success(res.data?.message || 'Keluhan berhasil ditandai selesai!')
+    await fetchAdminComplaints()
+  } catch (err: any) {
+    toast.error(err.response?.data?.message || 'Gagal menyelesaikan keluhan.')
+  } finally {
+    resolvingComplaintId.value = null
+  }
+}
+
+watch(isAdmin, (val) => {
+  if (val) {
+    fetchAdminComplaints()
+  } else {
+    adminComplaints.value = []
+  }
+})
+
 onMounted(async () => {
   window.addEventListener('auth:unauthorized', () => {
     toast.warning('Sesi Anda telah berakhir. Silakan login kembali.', 'Autentikasi Diperlukan')
@@ -136,6 +175,9 @@ onMounted(async () => {
   if (isAuthenticated.value) {
     await fetchMe()
     await fetchRooms()
+    if (isAdmin.value) {
+      await fetchAdminComplaints()
+    }
   }
 })
 </script>
@@ -395,6 +437,58 @@ onMounted(async () => {
                   </svg>
                 </button>
               </template>
+            </div>
+          </div>
+        </div>
+
+        <!-- Admin Complaints Management Panel -->
+        <div v-if="isAdmin" class="glass-panel admin-complaints-panel">
+          <div class="admin-complaints-header">
+            <div>
+              <h2 class="section-title">Daftar Keluhan Fasilitas Kamar</h2>
+              <p class="section-subtitle">Kelola dan tandai keluhan penghuni yang sudah selesai ditangani.</p>
+            </div>
+            <button class="btn btn-secondary btn-sm" @click="fetchAdminComplaints">
+              Refresh Keluhan
+            </button>
+          </div>
+
+          <div v-if="loadingAdminComplaints" class="empty-complaints">Memuat keluhan...</div>
+          <div v-else-if="adminComplaints.length === 0" class="empty-complaints">
+            Belum ada laporan keluhan dari penghuni.
+          </div>
+          <div v-else class="admin-complaints-list">
+            <div
+              v-for="item in adminComplaints"
+              :key="item.id"
+              class="admin-complaint-item"
+            >
+              <div class="admin-complaint-info">
+                <div class="complaint-meta-row">
+                  <span class="ticket-badge">{{ item.ticket_code }}</span>
+                  <span class="room-badge">Kamar {{ item.room?.room_number || item.room_id }}</span>
+                  <span class="category-badge">{{ item.category }}</span>
+                  <span
+                    class="status-pill"
+                    :class="item.status === 'resolved' ? 'status-resolved' : 'status-open'"
+                  >
+                    {{ item.status === 'resolved' ? 'RESOLVED' : 'OPEN' }}
+                  </span>
+                </div>
+                <h4 class="complaint-title">{{ item.title }} — <small>{{ item.user?.name }}</small></h4>
+                <p class="complaint-desc">{{ item.description }}</p>
+              </div>
+              <div class="admin-complaint-action">
+                <button
+                  v-if="item.status === 'open'"
+                  class="btn btn-primary btn-sm"
+                  :disabled="resolvingComplaintId === item.id"
+                  @click="handleResolveComplaint(item.id)"
+                >
+                  {{ resolvingComplaintId === item.id ? 'Memproses...' : 'Tandai Selesai' }}
+                </button>
+                <span v-else class="resolved-label">Sudah Ditangani</span>
+              </div>
             </div>
           </div>
         </div>
@@ -715,5 +809,122 @@ onMounted(async () => {
 .empty-state p {
   color: var(--text-muted);
   font-size: 0.9rem;
+}
+
+.admin-complaints-panel {
+  margin-top: 32px;
+  padding: 24px 28px;
+}
+
+.admin-complaints-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 18px;
+}
+
+.section-title {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.section-subtitle {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.empty-complaints {
+  font-size: 0.9rem;
+  color: var(--text-dim);
+  padding: 12px 0;
+}
+
+.admin-complaints-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.admin-complaint-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-md);
+  padding: 16px;
+}
+
+.complaint-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+}
+
+.ticket-badge {
+  font-family: monospace;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #a5b4fc;
+  background: rgba(99, 102, 241, 0.15);
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.room-badge {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #e2e8f0;
+  background: rgba(255, 255, 255, 0.1);
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.category-badge {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.06);
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.status-pill {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+
+.status-open {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fbbf24;
+}
+
+.status-resolved {
+  background: rgba(16, 185, 129, 0.2);
+  color: #34d399;
+}
+
+.complaint-title {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text-main);
+  margin-bottom: 4px;
+}
+
+.complaint-desc {
+  font-size: 0.86rem;
+  color: var(--text-muted);
+}
+
+.resolved-label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #34d399;
 }
 </style>

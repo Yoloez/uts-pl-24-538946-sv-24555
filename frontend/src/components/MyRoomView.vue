@@ -3,7 +3,7 @@ import { ref, onMounted } from 'vue'
 import apiClient from '@/services/api'
 import { useAuth } from '@/composables/useAuth'
 import { useToast } from '@/composables/useToast'
-import type { Room, Booking } from '@/types'
+import type { Room, Booking, Complaint } from '@/types'
 
 const emit = defineEmits<{
   (e: 'explore-rooms'): void
@@ -17,6 +17,16 @@ const loading = ref(true)
 const checkoutLoading = ref(false)
 const room = ref<Room | null>(null)
 const activeBooking = ref<Booking | null>(null)
+
+// Complaints state
+const complaints = ref<Complaint[]>([])
+const loadingComplaints = ref(false)
+const submittingComplaint = ref(false)
+const complaintForm = ref({
+  title: '',
+  category: 'listrik' as Complaint['category'],
+  description: '',
+})
 
 const formatPrice = (price: number) => {
   return new Intl.NumberFormat('id-ID', {
@@ -73,8 +83,40 @@ const handleCheckout = async () => {
   }
 }
 
+const loadComplaints = async () => {
+  loadingComplaints.value = true
+  try {
+    const res = await apiClient.get('/complaints')
+    complaints.value = res.data?.data || []
+  } catch {
+    complaints.value = []
+  } finally {
+    loadingComplaints.value = false
+  }
+}
+
+const handleSubmitComplaint = async () => {
+  submittingComplaint.value = true
+  try {
+    const res = await apiClient.post('/complaints', complaintForm.value)
+    toast.success(res.data?.message || 'Laporan keluhan berhasil dikirim!')
+    complaintForm.value = { title: '', category: 'listrik', description: '' }
+    await loadComplaints()
+  } catch (err: any) {
+    const msg =
+      err.response?.data?.message ||
+      (err.response?.data?.errors
+        ? Object.values(err.response.data.errors).flat()[0]
+        : 'Gagal mengirim laporan keluhan.')
+    toast.error(String(msg), 'Ditolak')
+  } finally {
+    submittingComplaint.value = false
+  }
+}
+
 onMounted(() => {
   loadMyRoom()
+  loadComplaints()
 })
 </script>
 
@@ -177,6 +219,90 @@ onMounted(() => {
             </svg>
             {{ checkoutLoading ? 'Memproses Checkout...' : 'Checkout dari Kamar' }}
           </button>
+        </div>
+      </div>
+
+      <!-- Complaints Section for Penghuni -->
+      <div class="glass-panel complaints-panel">
+        <div class="complaints-header">
+          <div>
+            <h3 class="section-heading">Laporan Keluhan Fasilitas Kamar</h3>
+            <p class="note-desc">Maksimal 2 keluhan aktif (open) secara bersamaan untuk kamar Anda.</p>
+          </div>
+          <span class="room-type-tag">
+            Aktif: {{ complaints.filter((c) => c.status === 'open').length }} / 2
+          </span>
+        </div>
+
+        <form class="complaint-form" @submit.prevent="handleSubmitComplaint">
+          <div class="form-row">
+            <div class="form-group">
+              <label class="info-label">Judul Keluhan</label>
+              <input
+                v-model="complaintForm.title"
+                type="text"
+                class="form-input"
+                placeholder="Misal: AC kamar tidak dingin"
+                required
+                maxlength="150"
+              />
+            </div>
+            <div class="form-group">
+              <label class="info-label">Kategori</label>
+              <select v-model="complaintForm.category" class="form-input" required>
+                <option value="listrik">Listrik</option>
+                <option value="air">Air</option>
+                <option value="internet">Internet</option>
+                <option value="perabotan">Perabotan</option>
+                <option value="lainnya">Lainnya</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="info-label">Deskripsi Kerusakan (minimal 10 karakter)</label>
+            <textarea
+              v-model="complaintForm.description"
+              class="form-input"
+              rows="2"
+              placeholder="Jelaskan kendala fasilitas secara singkat..."
+              required
+              minlength="10"
+            ></textarea>
+          </div>
+
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary" :disabled="submittingComplaint">
+              {{ submittingComplaint ? 'Mengirim...' : 'Kirim Laporan Keluhan' }}
+            </button>
+          </div>
+        </form>
+
+        <div class="complaints-list">
+          <div v-if="loadingComplaints" class="note-desc">Memuat daftar keluhan...</div>
+          <div v-else-if="complaints.length === 0" class="note-desc">
+            Belum ada laporan keluhan yang diajukan.
+          </div>
+          <div
+            v-for="item in complaints"
+            :key="item.id"
+            class="complaint-card"
+          >
+            <div class="complaint-top">
+              <div>
+                <span class="ticket-badge">{{ item.ticket_code }}</span>
+                <span class="category-badge">{{ item.category }}</span>
+              </div>
+              <span
+                class="status-pill"
+                :class="item.status === 'resolved' ? 'status-resolved' : 'status-open'"
+              >
+                {{ item.status === 'resolved' ? 'SELESAI' : 'OPEN' }}
+              </span>
+            </div>
+            <h4 class="complaint-title">{{ item.title }}</h4>
+            <p class="complaint-desc">{{ item.description }}</p>
+          </div>
         </div>
       </div>
     </div>
@@ -384,5 +510,124 @@ onMounted(() => {
 .note-desc {
   font-size: 0.82rem;
   color: var(--text-dim);
+}
+
+.complaints-panel {
+  margin-top: 24px;
+  padding: 28px 32px;
+}
+
+.complaints-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  margin-bottom: 20px;
+}
+
+.complaint-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-bottom: 24px;
+  padding-bottom: 24px;
+  border-bottom: 1px solid var(--card-border);
+}
+
+.form-row {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 14px;
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.form-input {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--card-border);
+  background: rgba(0, 0, 0, 0.3);
+  color: var(--text-main);
+  font-size: 0.9rem;
+}
+
+.form-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.complaints-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.complaint-card {
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-md);
+  padding: 16px;
+}
+
+.complaint-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.ticket-badge {
+  font-family: monospace;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #a5b4fc;
+  background: rgba(99, 102, 241, 0.15);
+  padding: 3px 8px;
+  border-radius: 4px;
+  margin-right: 8px;
+}
+
+.category-badge {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.08);
+  padding: 3px 8px;
+  border-radius: 4px;
+}
+
+.status-pill {
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+
+.status-open {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.4);
+}
+
+.status-resolved {
+  background: rgba(16, 185, 129, 0.2);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.4);
+}
+
+.complaint-title {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text-main);
+  margin-bottom: 4px;
+}
+
+.complaint-desc {
+  font-size: 0.88rem;
+  color: var(--text-muted);
 }
 </style>
