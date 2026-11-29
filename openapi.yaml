@@ -1,0 +1,216 @@
+openapi: 3.0.3
+info:
+  title: Kost Management API — Room Complaints Feature
+  version: 1.0.0
+  description: Kontrak REST API untuk fitur pelaporan keluhan fasilitas kamar oleh penghuni dan penyelesaiannya oleh admin.
+
+servers:
+  - url: http://localhost:8000/api
+    description: Local / Docker Backend API Server
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: Sanctum
+
+  schemas:
+    Complaint:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 1
+        ticket_code:
+          type: string
+          example: CMP-20261129-A1B2
+        user_id:
+          type: integer
+          example: 2
+        room_id:
+          type: integer
+          example: 1
+        title:
+          type: string
+          example: AC kamar tidak dingin
+        category:
+          type: string
+          enum: [listrik, air, internet, perabotan, lainnya]
+          example: listrik
+        description:
+          type: string
+          example: AC sudah dinyalakan suhu 16C tetapi anginnya tidak dingin sejak kemarin malam.
+        status:
+          type: string
+          enum: [open, resolved]
+          example: open
+        resolved_by:
+          type: integer
+          nullable: true
+          example: null
+        resolved_at:
+          type: string
+          format: date-time
+          nullable: true
+          example: null
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    CreateComplaintRequest:
+      type: object
+      required:
+        - title
+        - category
+        - description
+      properties:
+        title:
+          type: string
+          maxLength: 150
+          example: AC kamar tidak dingin
+        category:
+          type: string
+          enum: [listrik, air, internet, perabotan, lainnya]
+          example: listrik
+        description:
+          type: string
+          minLength: 10
+          example: AC sudah dinyalakan suhu 16C tetapi anginnya tidak dingin sejak kemarin malam.
+
+    ErrorResponse:
+      type: object
+      properties:
+        message:
+          type: string
+          example: Validasi data gagal.
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+
+paths:
+  /complaints:
+    get:
+      summary: Daftar laporan keluhan
+      description: |
+        - Jika pengguna berperan `admin`: mengembalikan seluruh laporan keluhan dari semua kamar.
+        - Jika pengguna berperan `penghuni`: mengembalikan hanya laporan keluhan milik penghuni tersebut.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Daftar keluhan berhasil dimuat
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Daftar keluhan berhasil dimuat
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Complaint'
+        '401':
+          description: Token tidak ada atau tidak valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+    post:
+      summary: Ajukan laporan keluhan kamar baru
+      description: |
+        Penghuni yang aktif menempati kamar (`room_id != null`) dapat membuat laporan keluhan baru.
+        Maksimal 2 keluhan berstatus `open` per penghuni dalam satu waktu.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateComplaintRequest'
+      responses:
+        '201':
+          description: Keluhan berhasil dibuat
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Laporan keluhan berhasil dikirim
+                  data:
+                    $ref: '#/components/schemas/Complaint'
+        '401':
+          description: Token tidak ada atau tidak valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Validasi gagal, penghuni belum memiliki kamar, atau batas maksimal 2 keluhan open tercapai
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /complaints/{id}/resolve:
+    patch:
+      summary: Tandai keluhan sebagai selesai (Admin Only)
+      description: Mengubah status keluhan dari `open` menjadi `resolved` serta mencatat `resolved_by` dan `resolved_at`.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+          description: ID laporan keluhan
+      responses:
+        '200':
+          description: Keluhan berhasil ditandai selesai
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                    example: Keluhan berhasil ditandai selesai
+                  data:
+                    $ref: '#/components/schemas/Complaint'
+        '401':
+          description: Token tidak ada atau tidak valid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Akses ditolak (bukan Admin)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Keluhan tidak ditemukan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Keluhan sudah berstatus resolved sebelumnya
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
